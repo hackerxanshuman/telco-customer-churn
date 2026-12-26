@@ -2,7 +2,7 @@
 
 An end-to-end machine learning project that predicts which telecom customers are likely to churn, enabling proactive retention strategies.
 
-Live Demo:[https://telco-customer-churn-gdw5dyssknn3p2s7fy5fkn.streamlit.app/]
+Live Demo:https://telco-customer-churngit-kr58qn4merafbpv2h55qut.streamlit.app
 
 ---
 
