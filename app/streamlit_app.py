@@ -1,83 +1,188 @@
 import streamlit as st
 import pandas as pd
 import joblib
-import numpy as np
 from pathlib import Path
 
-# Robust path handling — works locally AND on Streamlit Cloud
+# --------------------------------------------------
+# PATH CONFIGURATION
+# --------------------------------------------------
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 MODELS_DIR = BASE_DIR / "models"
 
-st.set_page_config(page_title="Churn Predictor", page_icon="📊")
+# --------------------------------------------------
+# PAGE CONFIGURATION
+# --------------------------------------------------
+
+st.set_page_config(
+    page_title="Telco Customer Churn Predictor",
+    page_icon="📊",
+    layout="centered"
+)
+
 st.title("📊 Telco Customer Churn Predictor")
 
-# Load model artifacts using absolute paths
-model = joblib.load(MODELS_DIR / "churn_model.pkl")
-scaler = joblib.load(MODELS_DIR / "scaler.pkl")
-feature_cols = joblib.load(MODELS_DIR / "feature_columns.pkl")
+st.write(
+    "Predict whether a telecom customer is likely to leave "
+    "the service using a trained Machine Learning model."
+)
 
-# USD to INR conversion rate (update as needed)
-USD_TO_INR = 83.0
+# --------------------------------------------------
+# LOAD MODEL
+# --------------------------------------------------
 
-st.write("Enter customer details to predict churn probability:")
+@st.cache_resource
+def load_artifacts():
+    model = joblib.load(MODELS_DIR / "churn_model.pkl")
+    feature_cols = joblib.load(MODELS_DIR / "feature_columns.pkl")
+    return model, feature_cols
+
+model, feature_cols = load_artifacts()
+
+# Selected threshold from experimentation
+THRESHOLD = 0.40
+
+# --------------------------------------------------
+# CUSTOMER INPUTS
+# --------------------------------------------------
+
+st.subheader("Customer Information")
 
 col1, col2 = st.columns(2)
 
 with col1:
     tenure = st.slider("Tenure (months)", 0, 72, 12)
-    monthly_inr = st.number_input("Monthly Charges (₹)", 0.0, 20000.0, 5800.0)
-    total_inr = st.number_input("Total Charges (₹)", 0.0, 800000.0, 83000.0)
-    contract = st.selectbox("Contract", ["Month-to-month", "One year", "Two year"])
+
+    monthly = st.number_input(
+        "Monthly Charges ($)",
+        min_value=0.0,
+        max_value=200.0,
+        value=70.0
+    )
+
+    total = st.number_input(
+        "Total Charges ($)",
+        min_value=0.0,
+        max_value=10000.0,
+        value=840.0
+    )
+
+    contract = st.selectbox(
+        "Contract",
+        ["Month-to-month", "One year", "Two year"]
+    )
 
 with col2:
-    internet = st.selectbox("Internet Service", ["DSL", "Fiber optic", "No"])
+    internet = st.selectbox(
+        "Internet Service",
+        ["DSL", "Fiber optic", "No"]
+    )
+
     payment = st.selectbox(
         "Payment Method",
-        ["Electronic check", "Mailed check", "Bank transfer (automatic)", "Credit card (automatic)"]
+        [
+            "Electronic check",
+            "Mailed check",
+            "Bank transfer (automatic)",
+            "Credit card (automatic)"
+        ]
     )
-    paperless = st.selectbox("Paperless Billing", ["Yes", "No"])
-    senior = st.selectbox("Senior Citizen", ["No", "Yes"])
 
-if st.button("🔮 Predict Churn"):
-    # Convert ₹ back to $ for the model
-    monthly = monthly_inr / USD_TO_INR
-    total = total_inr / USD_TO_INR
+    paperless = st.selectbox(
+        "Paperless Billing",
+        ["Yes", "No"]
+    )
 
-    # Build a row with defaults for unseen features
+    senior = st.selectbox(
+        "Senior Citizen",
+        ["No", "Yes"]
+    )
+
+# --------------------------------------------------
+# PREDICTION
+# --------------------------------------------------
+
+if st.button("🔮 Predict Churn", use_container_width=True):
+
+    # Initialize all encoded features to zero
     row = {col: 0 for col in feature_cols}
-    row['tenure'] = tenure
-    row['MonthlyCharges'] = monthly
-    row['TotalCharges'] = total
 
-    # Set categorical encodings
+    # Numerical features
+    row["tenure"] = tenure
+    row["MonthlyCharges"] = monthly
+    row["TotalCharges"] = total
+
+    # Contract encoding
     if contract == "One year":
-        row['Contract_One year'] = 1
-    if contract == "Two year":
-        row['Contract_Two year'] = 1
+        row["Contract_One year"] = 1
+
+    elif contract == "Two year":
+        row["Contract_Two year"] = 1
+
+    # Internet service encoding
     if internet == "Fiber optic":
-        row['InternetService_Fiber optic'] = 1
-    if internet == "No":
-        row['InternetService_No'] = 1
-    if payment == "Electronic check":
-        row['PaymentMethod_Electronic check'] = 1
-    if payment == "Mailed check":
-        row['PaymentMethod_Mailed check'] = 1
+        row["InternetService_Fiber optic"] = 1
+
+    elif internet == "No":
+        row["InternetService_No"] = 1
+
+    # Payment method encoding
     if payment == "Credit card (automatic)":
-        row['PaymentMethod_Credit card (automatic)'] = 1
+        row["PaymentMethod_Credit card (automatic)"] = 1
+
+    elif payment == "Electronic check":
+        row["PaymentMethod_Electronic check"] = 1
+
+    elif payment == "Mailed check":
+        row["PaymentMethod_Mailed check"] = 1
+
+    # Paperless billing encoding
     if paperless == "Yes":
-        row['PaperlessBilling_Yes'] = 1
+        row["PaperlessBilling_Yes"] = 1
+
+    # Senior citizen encoding
     if senior == "Yes":
-        row['SeniorCitizen'] = 1
+        row["SeniorCitizen"] = 1
 
-    input_df = pd.DataFrame([row])[feature_cols]
-    input_scaled = scaler.transform(input_df)
+    # Create DataFrame in exact training column order
+    input_df = pd.DataFrame([row])
+    input_df = input_df.reindex(columns=feature_cols, fill_value=0)
 
-    prob = model.predict_proba(input_scaled)[0][1]
+    # Predict probability
+    probability = model.predict_proba(input_df)[0][1]
 
     st.markdown("---")
-    if prob > 0.5:
-        st.error(f"⚠️ **High Churn Risk** — Probability: {prob:.1%}")
-    else:
-        st.success(f"✅ **Low Churn Risk** — Probability: {prob:.1%}")
+    st.subheader("Prediction Result")
 
-    st.progress(float(prob))
+    st.metric(
+        "Churn Probability",
+        f"{probability:.1%}"
+    )
+
+    st.progress(float(probability))
+
+    if probability >= THRESHOLD:
+
+        st.error(
+            "⚠️ High Churn Risk"
+        )
+
+        st.write(
+            "This customer may be at risk of leaving. "
+            "Consider offering retention support."
+        )
+
+    else:
+
+        st.success(
+            "✅ Low Churn Risk"
+        )
+
+        st.write(
+            "This customer is less likely to churn "
+            "according to the model."
+        )
+
+    st.caption(
+        f"Prediction threshold: {THRESHOLD:.2f}"
+    )
